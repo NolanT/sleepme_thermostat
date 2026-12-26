@@ -145,6 +145,20 @@ Such automations are deterministic HA rules, not a clone of Sleepme's proprietar
 
 All HA-supported frontend languages can load and use the integration. Entity and option text uses HA's translation system; Spanish and complete native Hungarian translations are included, while every remaining locale receives HA's built-in English fallback instead of broken or missing labels.
 
+## Active side and vacation mode
+
+The Chilipad app has an **active** switch for each side of the bed. While a side is inactive, its app schedules do not run. The developer API token cannot reach that setting, so this optional feature signs in with an app login.
+
+1. Open the Dock's entry under **Settings > Devices & services > SleepMe** and choose **Reconfigure**.
+2. Sign in as the person who sleeps on that pad. The side is found from the Dock's serial number, or you are asked for it.
+3. Optional: open the entry's options and choose a **Vacation entity**, such as an `input_boolean`.
+
+This adds an **Active Side** switch to the Dock. With a vacation entity, the side is made inactive when it turns on, and active again when it turns off only if it was active before. That memory survives restarts, changes are read back to confirm them, and a failed change is retried every 5 minutes. After 3 failures you get a notification.
+
+- The app API is private and undocumented, so SleepMe can change it. If it stops working, the thermostat is not affected.
+- Only a sign-in token is saved unless you choose to keep the password. When the token expires, Home Assistant asks for the password again.
+- Two-sided beds only. Set up each Dock with its own sleeper's login.
+
 ## Troubleshooting
 
 **"API token rejected" / reauth banner keeps appearing.**

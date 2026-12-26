@@ -31,6 +31,44 @@
         "data_description": {
           "api_token": "Illeszd be a SleepMe Developer API felületén létrehozott új tokent."
         }
+      },
+      "reconfigure": {
+        "title": "Chilipad alkalmazásfiók",
+        "description": "Csak ahhoz a kapcsolóhoz kell, amely aktívvá vagy inaktívvá teszi az ágynak ezt az oldalát.",
+        "menu_options": {
+          "app_login": "Újbóli bejelentkezés vagy fiók módosítása",
+          "app_remove": "Fiók eltávolítása"
+        }
+      },
+      "app_login": {
+        "title": "Chilipad alkalmazásfiók",
+        "description": "Jelentkezz be annak a személynek a Chilipad alkalmazásfiókjával, aki itt alszik: {name}. Ez hozzáad egy kapcsolót az alkalmazás aktív beállításához az ágy adott oldalán. Az alkalmazás privát API-ját használja, amelyet a SleepMe megváltoztathat.",
+        "data": {
+          "email": "E-mail",
+          "password": "Jelszó",
+          "keep_password": "Jelszó megőrzése a Home Assistantban"
+        },
+        "data_description": {
+          "keep_password": "Kikapcsolva: csak egy bejelentkezési token tárolódik, és a Home Assistant újra kéri a jelszót, ha az lejár. Bekapcsolva: magától újra be tud jelentkezni, de a jelszó a Home Assistant fájljaiban és biztonsági mentéseiben tárolódik."
+        }
+      },
+      "app_side": {
+        "title": "Válaszd ki az oldalt",
+        "description": "Nem állapítható meg, melyik oldalon van: {name}. Válaszd ki, melyik oldalon alszik ez a személy.",
+        "data": {
+          "side": "Az ágy oldala"
+        }
+      },
+      "app_reauth": {
+        "title": "Jelentkezz be újra a Chilipad alkalmazásba",
+        "description": "A Chilipad alkalmazás bejelentkezése lejárt: {name}.",
+        "data": {
+          "password": "Jelszó",
+          "keep_password": "Jelszó megőrzése a Home Assistantban"
+        },
+        "data_description": {
+          "keep_password": "Kikapcsolva: csak egy bejelentkezési token tárolódik, és a Home Assistant újra kéri a jelszót, ha az lejár. Bekapcsolva: magától újra be tud jelentkezni, de a jelszó a Home Assistant fájljaiban és biztonsági mentéseiben tárolódik."
+        }
       }
     },
     "error": {
@@ -38,11 +76,17 @@
       "cannot_connect": "Nem sikerült kapcsolódni a SleepMe API-hoz.",
       "no_devices_found": "Ehhez az API-tokenhez nem található eszköz.",
       "cannot_fetch_device_info": "Nem sikerült lekérni az eszköz adatait.",
-      "device_not_found_for_token": "Ez a token nem biztosít hozzáférést az eredetileg beállított eszközhöz."
+      "device_not_found_for_token": "Ez a token nem biztosít hozzáférést az eredetileg beállított eszközhöz.",
+      "invalid_app_login": "A SleepMe nem fogadta el ezt az alkalmazásfiókot."
     },
     "abort": {
       "already_configured": "Ez az eszköz már be van állítva.",
-      "reauth_successful": "Az újbóli hitelesítés sikerült."
+      "reauth_successful": "Az újbóli hitelesítés sikerült.",
+      "app_login_saved": "Az alkalmazásfiók elmentve. Ha szeretnél, válassz nyaralás entitást az eszköz beállításainál.",
+      "app_login_removed": "Az alkalmazásfiók eltávolítva.",
+      "active_side_dock_only": "Csak a Chilipad klímarendszereknek van ilyen beállítása.",
+      "no_bed_sides": "Ehhez a fiókhoz nem tartozik kétoldalas ágy.",
+      "wrong_app_account": "Ez a fiók valaki máshoz tartozik."
     }
   },
   "entity": {
@@ -107,6 +151,9 @@
     },
     "binary_sensor": {
       "bed_occupancy": { "name": "Ágyfoglaltság" }
+    },
+    "switch": {
+      "active_side": { "name": "Aktív oldal" }
     }
   },
   "exceptions": {
@@ -115,7 +162,9 @@
     "entry_not_found": { "message": "A SleepMe konfigurációs bejegyzés nem található." },
     "entry_not_loaded": { "message": "A SleepMe konfigurációs bejegyzés nincs betöltve." },
     "unknown_time_zone": { "message": "Ismeretlen IANA időzóna: {time_zone}" },
-    "sleep_reports_fetch_failed": { "message": "Nem sikerült lekérni a SleepMe alvásjelentéseket: {error}" }
+    "sleep_reports_fetch_failed": { "message": "Nem sikerült lekérni a SleepMe alvásjelentéseket: {error}" },
+    "app_sign_in_expired": { "message": "A Chilipad alkalmazás bejelentkezése lejárt. Jelentkezz be újra a Home Assistant javításainál vagy az integráció oldalán." },
+    "active_side_not_changed": { "message": "Nem sikerült átkapcsolni az oldalt: {error}" }
   },
   "options": {
     "step": {
@@ -124,7 +173,11 @@
         "description": "Állítsd be, milyen gyakran kérdezze le a Home Assistant a SleepMe API-t. Sleep Tracker használatakor azt az egyéni éjszakai alváscélt is megadhatod, amelyből a Home Assistant kiszámítja az alváscél és az alvásadósság érzékelőinek értékét.",
         "data": {
           "scan_interval": "Lekérdezési időköz (másodperc)",
-          "sleep_target_hours": "Éjszakai alváscél (óra)"
+          "sleep_target_hours": "Éjszakai alváscél (óra)",
+          "vacation_entity": "Nyaralás entitás"
+        },
+        "data_description": {
+          "vacation_entity": "Bekapcsolásakor az ágynak ez az oldala inaktív lesz, így az alkalmazás ütemezései nem futnak. Kikapcsolásakor az oldal csak akkor lesz újra aktív, ha előtte is az volt."
         }
       }
     },

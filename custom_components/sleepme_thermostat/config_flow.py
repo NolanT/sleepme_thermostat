@@ -8,14 +8,21 @@ from typing import Any
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
-from homeassistant.const import UnitOfTime
+from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, UnitOfTime
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .active_side import memory_store
+from .app_api import AppAuthError, AppError, Bed, SleepMeAppClient, normalize
 from .const import (
     API_URL,
+    APP_LOGIN,
+    CONF_APP_LOGIN,
+    CONF_KEEP_PASSWORD,
     CONF_SCAN_INTERVAL,
     CONF_SLEEP_TARGET_HOURS,
+    CONF_VACATION_ENTITY,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SLEEP_TARGET_HOURS,
     DOMAIN,
@@ -45,6 +52,8 @@ class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self.claimed_devices: list = []
         self._claimed_devices_dict: dict[str, str] = {}
         self._reauth_entry: ConfigEntry | None = None
+        self._app_login: dict[str, Any] = {}
+        self._app_beds: list[Bed] = []
 
     @staticmethod
     @callback
@@ -161,6 +170,8 @@ class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._reauth_entry = self.hass.config_entries.async_get_entry(
             self.context["entry_id"]
         )
+        if entry_data.get(APP_LOGIN):
+            return await self.async_step_app_reauth()
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
@@ -195,6 +206,174 @@ class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema({vol.Required("api_token"): str}),
+            errors=errors,
+        )
+
+    # The Chilipad app login, for the active-side switch
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add, replace or remove the app login."""
+        entry = self._get_reconfigure_entry()
+        if is_sleep_tracker(entry.data.get("model")):
+            return self.async_abort(reason="active_side_dock_only")
+        if CONF_APP_LOGIN in entry.data:
+            return self.async_show_menu(
+                step_id="reconfigure", menu_options=["app_login", "app_remove"]
+            )
+        return await self.async_step_app_login()
+
+    async def async_step_app_remove(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Forget the app login."""
+        entry = self._get_reconfigure_entry()
+        data = {k: v for k, v in entry.data.items() if k != CONF_APP_LOGIN}
+        options = {k: v for k, v in entry.options.items() if k != CONF_VACATION_ENTITY}
+        await memory_store(self.hass, entry.entry_id).async_remove()
+        return self._save_app_change(entry, data, options, "app_login_removed")
+
+    def _save_app_change(
+        self, entry: ConfigEntry, data: dict[str, Any], options: Any, reason: str
+    ) -> ConfigFlowResult:
+        """Save, reloading once: a loaded entry's update listener already reloads."""
+        changed = self.hass.config_entries.async_update_entry(
+            entry, data=data, options=options
+        )
+        if not changed or not entry.update_listeners:
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason=reason)
+
+    async def _app_sign_in(
+        self, email: str, user_input: dict[str, Any], errors: dict[str, str]
+    ) -> SleepMeAppClient | None:
+        """Sign in and fill self._app_login, or set an error."""
+        password = user_input[CONF_PASSWORD]
+        client = SleepMeAppClient(
+            async_get_clientsession(self.hass), email=email, password=password
+        )
+        try:
+            user_id = await client.sign_in()
+        except AppAuthError:
+            errors["base"] = "invalid_app_login"
+            return None
+        except AppError as err:
+            _LOGGER.warning("Chilipad app sign-in failed: %s", err)
+            errors["base"] = "cannot_connect"
+            return None
+        self._app_login = {
+            CONF_EMAIL: email,
+            "user_id": user_id,
+            "client_id": client.client_id,
+            "refresh_token": client.refresh_token,
+        }
+        if user_input[CONF_KEEP_PASSWORD]:
+            self._app_login[CONF_PASSWORD] = password
+        return client
+
+    @staticmethod
+    def _app_password_fields(keep: bool) -> dict[Any, Any]:
+        return {
+            vol.Required(CONF_PASSWORD): selector.TextSelector(
+                selector.TextSelectorConfig(
+                    type=selector.TextSelectorType.PASSWORD,
+                    autocomplete="current-password",
+                )
+            ),
+            vol.Required(CONF_KEEP_PASSWORD, default=keep): bool,
+        }
+
+    async def async_step_app_login(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the app login of the person who sleeps on this pad."""
+        errors: dict[str, str] = {}
+        entry = self._get_reconfigure_entry()
+        email = entry.data.get(CONF_APP_LOGIN, {}).get(CONF_EMAIL, "")
+        if user_input is not None:
+            email = user_input[CONF_EMAIL].strip()
+            if client := await self._app_sign_in(email, user_input, errors):
+                try:
+                    self._app_beds = await client.beds()
+                except AppError as err:
+                    _LOGGER.warning("Could not read beds from the app API: %s", err)
+                    errors["base"] = "cannot_connect"
+                else:
+                    if not self._app_beds:
+                        return self.async_abort(reason="no_bed_sides")
+                    return await self.async_step_app_side()
+        return self.async_show_form(
+            step_id="app_login",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_EMAIL, default=email): str,
+                    **self._app_password_fields(keep=False),
+                }
+            ),
+            description_placeholders={"name": entry.title},
+            errors=errors,
+        )
+
+    async def async_step_app_side(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Find this pad's side of the bed, asking only if it can't be matched."""
+        entry = self._get_reconfigure_entry()
+        sides = {
+            f"{bed.id}|{side}": (bed, side) for bed in self._app_beds for side in "AB"
+        }
+        choice: str | None = None
+        if user_input is not None:
+            choice = user_input["side"]
+        else:
+            mine = {
+                normalize(entry.data[key])
+                for key in ("device_id", "serial_number", "mac_address")
+                if entry.data.get(key)
+            }
+            found = [k for k, (bed, side) in sides.items() if mine & bed.devices[side]]
+            if len(found) == 1:
+                choice = found[0]
+        if choice is not None:
+            bed, side = sides[choice]
+            login = {**self._app_login, "bed_id": bed.id, "side": side}
+            await memory_store(self.hass, entry.entry_id).async_remove()
+            data = {**entry.data, CONF_APP_LOGIN: login}
+            return self._save_app_change(entry, data, entry.options, "app_login_saved")
+        labels = {
+            key: f"{bed.name}, {side}"
+            + (f" ({bed.pads[side]})" if bed.pads[side] else "")
+            for key, (bed, side) in sides.items()
+        }
+        return self.async_show_form(
+            step_id="app_side",
+            data_schema=vol.Schema({vol.Required("side"): vol.In(labels)}),
+            description_placeholders={"name": entry.title},
+        )
+
+    async def async_step_app_reauth(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the app password again."""
+        errors: dict[str, str] = {}
+        assert self._reauth_entry is not None
+        entry = self._reauth_entry
+        old = entry.data[CONF_APP_LOGIN]
+        if user_input is not None and await self._app_sign_in(
+            old[CONF_EMAIL], user_input, errors
+        ):
+            if self._app_login["user_id"] != old["user_id"]:
+                return self.async_abort(reason="wrong_app_account")
+            login = {**self._app_login, "bed_id": old["bed_id"], "side": old["side"]}
+            data = {**entry.data, CONF_APP_LOGIN: login}
+            return self._save_app_change(
+                entry, data, entry.options, "reauth_successful"
+            )
+        return self.async_show_form(
+            step_id="app_reauth",
+            data_schema=vol.Schema(self._app_password_fields(CONF_PASSWORD in old)),
+            description_placeholders={"name": self._reauth_entry.title},
             errors=errors,
         )
 
@@ -257,6 +436,17 @@ class SleepMeOptionsFlowHandler(OptionsFlow):
                         unit_of_measurement=UnitOfTime.HOURS,
                         mode=selector.NumberSelectorMode.BOX,
                     )
+                )
+            )
+        if CONF_APP_LOGIN in self.config_entry.data:
+            vacation = self.config_entry.options.get(CONF_VACATION_ENTITY)
+            fields[
+                vol.Optional(
+                    CONF_VACATION_ENTITY, description={"suggested_value": vacation}
+                )
+            ] = selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain=["input_boolean", "binary_sensor", "switch"]
                 )
             )
         schema = vol.Schema(fields)

@@ -2,7 +2,7 @@
 
 Exposed through HA's "Download diagnostics" UI on the device page.
 
-The api_token is redacted. MAC, IP, LAN, and serial are also redacted by
+The api_token and app login are redacted. MAC, IP, LAN, and serial are also redacted by
 default. Sleep reports are health data, so diagnostics include only report
 coordinator health and counts, never sessions or hypnogram payloads.
 """
@@ -15,8 +15,12 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .const import CONF_APP_LOGIN
+
 TO_REDACT: set[str] = {
     "api_token",
+    # The whole app login: email, tokens, user and bed IDs.
+    CONF_APP_LOGIN,
     "mac_address",
     "serial_number",
     "ip_address",
