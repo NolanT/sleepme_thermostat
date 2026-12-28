@@ -49,6 +49,8 @@ class Fake:
         self.srp = {}
         self.valid = {}
         self.logins = 0
+        self.confirm_ok = True
+        self.devices = {"dk-me": "me", "dk-jo": "jo"}
         self.type = "double"
         self.asdict = False
         self.refresh_kind = "NotAuthorizedException"
@@ -121,10 +123,26 @@ class Fake:
 
     def cognito(self, act, b):
         no = (400, {"__type": "NotAuthorizedException"})
+        if act in ("ConfirmDevice", "ForgetDevice"):
+            sub, key = self.valid[b["AccessToken"]], b["DeviceKey"]
+            if act == "ForgetDevice":
+                assert self.devices.pop(key) == sub
+                return (200, {})
+            if not self.confirm_ok:
+                return no
+            config = b["DeviceSecretVerifierConfig"]
+            assert len(base64.b64decode(config["PasswordVerifier"])) > 300
+            assert base64.b64decode(config["Salt"])
+            self.devices[key] = sub
+            return (200, {"UserConfirmationNecessary": False})
         assert b["ClientId"] == "cid"
         if act == "InitiateAuth" and b["AuthFlow"] == "REFRESH_TOKEN_AUTH":
+            sub = b["AuthParameters"]["REFRESH_TOKEN"].split("-")[1]
+            # The real service refuses a renewal without the registered device.
+            if self.devices.get(b["AuthParameters"]["DEVICE_KEY"]) != sub:
+                return no
             return (
-                (200, self.renew(b["AuthParameters"]["REFRESH_TOKEN"].split("-")[1]))
+                (200, self.renew(sub))
                 if self.refresh_ok
                 else (400, {"__type": self.refresh_kind})
             )
@@ -183,7 +201,12 @@ class Fake:
             return no
         self.logins += 1
         self.refresh_ok = True
-        return (200, self.issue(uid))
+        out = self.issue(uid)
+        out["AuthenticationResult"]["NewDeviceMetadata"] = {
+            "DeviceKey": f"dk-{uid}-{self.logins}",
+            "DeviceGroupKey": "group",
+        }
+        return (200, out)
 
 
 @pytest.fixture
@@ -211,6 +234,7 @@ def make(hass, who="me", vac=True, login=True, serial=None, model="DP700NA", **e
             "user_id": who,
             "client_id": "cid",
             "refresh_token": f"r-{who}",
+            "device_key": f"dk-{who}",
             "bed_id": "b1",
             "side": {"me": "A", "jo": "B"}[who],
             **extra,
@@ -421,6 +445,41 @@ async def test_renewed_token_survives_restart_without_reload(hass, fake, freezer
     await hass.config_entries.async_reload(me.entry_id)
     await hass.async_block_till_done()
     assert me.runtime_data.active_side.client.refresh_token == "r2-me"
+
+
+async def test_login_renews_without_saved_password(hass, fake):
+    (me,) = await setup(hass, "me", vac=False, login=False)
+    await reconfigure(hass, me, email="me@x.y", password="pw-me", keep_password=False)
+    await hass.async_block_till_done()
+    login = me.data["app_login"]
+    assert login["device_key"] == "dk-me-1" and "password" not in login
+    await hass.config_entries.async_reload(me.entry_id)
+    await hass.async_block_till_done()
+    assert sw(hass) == "on" and fake.logins == 1
+
+
+async def test_login_saved_before_device_keys_repairs_itself(hass, fake):
+    (me,) = await setup(hass, "me", vac=False, password="pw-me", device_key=None)
+    assert sw(hass) == "on" and fake.logins == 1
+    for _ in range(2):
+        await hass.config_entries.async_reload(me.entry_id)
+        await hass.async_block_till_done()
+    assert sw(hass) == "on" and fake.logins == 1
+    assert me.runtime_data.active_side.client.device_key == "dk-me-1"
+
+
+async def test_new_sign_in_replaces_its_old_device(hass, fake):
+    fake.refresh_ok = False
+    await setup(hass, "me", vac=False, password="pw-me")
+    assert sw(hass) == "on"
+    assert fake.devices == {"dk-me-1": "me", "dk-jo": "jo"}
+
+
+async def test_unregistered_device_does_not_break_sign_in(hass, fake):
+    fake.confirm_ok = False
+    (me,) = await setup(hass, "me", vac=False, password="pw-me", device_key=None)
+    assert sw(hass) == "on"
+    assert me.runtime_data.active_side.client.device_key is None
 
 
 @pytest.mark.parametrize("asdict", [False, True])

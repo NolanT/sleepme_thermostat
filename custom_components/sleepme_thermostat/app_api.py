@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
 import time
@@ -21,6 +22,8 @@ from typing import Any
 from urllib.parse import quote
 
 import aiohttp
+
+_LOGGER = logging.getLogger(__name__)
 
 API = "https://api.app.sleep.me/app"
 LOGIN_PAGE = "https://sleep.me/login"
@@ -102,6 +105,19 @@ def srp_signature(
     return base64.b64encode(hmac.new(key, message, hashlib.sha256).digest()).decode()
 
 
+def device_verifier(group_key: str, key: str) -> dict[str, str]:
+    """Return what registers this sign-in as a device. Its password is not kept."""
+    secret = base64.b64encode(secrets.token_bytes(40)).decode()
+    salt = secrets.randbits(128)
+    x = int.from_bytes(
+        _sha(_pad(salt) + _sha(f"{group_key}{key}:{secret}".encode())), "big"
+    )
+    return {
+        "Salt": base64.b64encode(_pad(salt)).decode(),
+        "PasswordVerifier": base64.b64encode(_pad(pow(G, x, N))).decode(),
+    }
+
+
 def _stamp() -> str:
     now = datetime.now(UTC)
     day = "Mon Tue Wed Thu Fri Sat Sun".split()[now.weekday()]
@@ -178,11 +194,13 @@ class SleepMeAppClient:
         refresh_token: str | None = None,
         email: str | None = None,
         password: str | None = None,
+        device_key: str | None = None,
     ) -> None:
         """Set up the client. The password is optional once there is a refresh token."""
         self._session = session
         self.client_id = client_id
         self.refresh_token = refresh_token
+        self.device_key = device_key
         self._email = email
         self._password = password
         self._access: str | None = None
@@ -265,6 +283,37 @@ class SleepMeAppClient:
             },
         )
         self._keep(second)
+        await self._register_device(second["AuthenticationResult"])
+
+    async def _register_device(self, result: dict[str, Any]) -> None:
+        """Register this sign-in as a device. SleepMe renews no sign-in without one."""
+        old, self.device_key = self.device_key, None
+        device = result.get("NewDeviceMetadata")
+        if not device:
+            return
+        try:
+            key = device["DeviceKey"]
+            verifier = await asyncio.get_running_loop().run_in_executor(
+                None, device_verifier, device["DeviceGroupKey"], key
+            )
+            await self._cognito(
+                "ConfirmDevice",
+                {
+                    "AccessToken": self._access,
+                    "DeviceKey": key,
+                    "DeviceName": "Home Assistant",
+                    "DeviceSecretVerifierConfig": verifier,
+                },
+            )
+            self.device_key = key
+            if old:
+                # This sign-in replaces the old one, so don't leave its device behind.
+                await self._cognito(
+                    "ForgetDevice", {"AccessToken": self._access, "DeviceKey": old}
+                )
+        except (AppError, KeyError) as err:
+            # The sign-in itself worked, and lasts until it needs renewing.
+            _LOGGER.debug("Could not update the SleepMe device list: %r", err)
 
     def _keep(self, answer: dict[str, Any]) -> None:
         result = answer.get("AuthenticationResult")
@@ -283,7 +332,7 @@ class SleepMeAppClient:
             ):
                 return self._access
             try:
-                if not self.refresh_token or not self.client_id:
+                if not (self.refresh_token and self.client_id and self.device_key):
                     raise AppAuthError("no saved sign-in")
                 self._keep(
                     await self._cognito(
@@ -291,7 +340,10 @@ class SleepMeAppClient:
                         {
                             "AuthFlow": "REFRESH_TOKEN_AUTH",
                             "ClientId": self.client_id,
-                            "AuthParameters": {"REFRESH_TOKEN": self.refresh_token},
+                            "AuthParameters": {
+                                "REFRESH_TOKEN": self.refresh_token,
+                                "DEVICE_KEY": self.device_key,
+                            },
                         },
                     )
                 )

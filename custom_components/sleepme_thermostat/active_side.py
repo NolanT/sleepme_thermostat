@@ -67,6 +67,7 @@ class ActiveSideCoordinator(DataUpdateCoordinator[Bed]):
             login["refresh_token"],
             login[CONF_EMAIL],
             login.get(CONF_PASSWORD),
+            login.get("device_key"),
         )
         self.side: str = login["side"]
         self.user_id: str = login["user_id"]
@@ -79,8 +80,8 @@ class ActiveSideCoordinator(DataUpdateCoordinator[Bed]):
         # vacation: whether the current vacation was already handled
         # resume:   this side was active when it began
         # pending:  "pause" or "resume" still to be confirmed by SleepMe
-        # token:    a sign-in token newer than the one in the config entry, and
-        #           the config entry's token it replaced
+        # token:    a sign-in token newer than the one in the config entry, its
+        #           device key, and the config entry's token it replaced
         self._memory: dict[str, Any] = {
             "vacation": False,
             "resume": False,
@@ -103,6 +104,7 @@ class ActiveSideCoordinator(DataUpdateCoordinator[Bed]):
         newer = self._memory["token"]
         if newer and newer["replaces"] == self._login_token:
             self.client.refresh_token = newer["value"]
+            self.client.device_key = newer.get("device")
 
     async def _remember(self, **changes: Any) -> None:
         self._memory.update(changes)
@@ -166,10 +168,20 @@ class ActiveSideCoordinator(DataUpdateCoordinator[Bed]):
 
     async def _save_token(self) -> None:
         """Keep a renewed token. The config entry is left alone: changing it reloads."""
-        value = self.client.refresh_token
-        saved = self._memory["token"] or {}
-        if value and value not in (self._login_token, saved.get("value")):
-            await self._remember(token={"replaces": self._login_token, "value": value})
+        value, device = self.client.refresh_token, self.client.device_key
+        login = self.config_entry.data[CONF_APP_LOGIN]
+        saved = self._memory["token"] or {
+            "value": self._login_token,
+            "device": login.get("device_key"),
+        }
+        if value and (value, device) != (saved["value"], saved.get("device")):
+            await self._remember(
+                token={
+                    "replaces": self._login_token,
+                    "value": value,
+                    "device": device,
+                }
+            )
 
     @callback
     def _ask_to_sign_in(self) -> None:

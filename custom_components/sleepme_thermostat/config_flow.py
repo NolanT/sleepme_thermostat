@@ -267,6 +267,7 @@ class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "user_id": user_id,
             "client_id": client.client_id,
             "refresh_token": client.refresh_token,
+            "device_key": client.device_key,
         }
         if user_input[CONF_KEEP_PASSWORD]:
             self._app_login[CONF_PASSWORD] = password
