@@ -81,3 +81,7 @@ CONF_KEEP_PASSWORD = "keep_password"
 CONF_VACATION_ENTITY = "vacation_entity"
 ACTIVE_SIDE_SCAN_INTERVAL = 5 * 60
 ACTIVE_SIDE_NOTIFY_AFTER_FAILURES = 3
+# Sleepme drops a return to bed this short (90 s on 2026-11-27, 2 min on
+# 2026-12-16) but counts one of 4 minutes (2026-12-09, 2026-12-17). After a
+# counted return, a report ending before it cannot be this exit's report.
+SLEEP_REPORT_COUNTED_RETURN = 3 * 60
