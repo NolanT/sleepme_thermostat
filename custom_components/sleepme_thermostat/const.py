@@ -71,17 +71,16 @@ SLEEP_REPORT_BED_EXIT_MAX_RETRIES = 2
 # the Tracker's. On 2026-11-27 Sleepme's exit came 29 minutes before the one
 # the refresh was waiting on, because a 90-second return to bed was not counted.
 SLEEP_REPORT_EXIT_MATCH_WINDOW = 60 * 60
-
-# The Chilipad app's own login, added from "Reconfigure". Kept under one key in
-# entry.data so it can be removed or redacted as a whole.
-CONF_APP_LOGIN = "app_login"
-# Marks a reauth flow as being about the app login rather than the API token.
-APP_LOGIN = "app_login_expired"
-CONF_KEEP_PASSWORD = "keep_password"
-CONF_VACATION_ENTITY = "vacation_entity"
-ACTIVE_SIDE_SCAN_INTERVAL = 5 * 60
-ACTIVE_SIDE_NOTIFY_AFTER_FAILURES = 3
 # Sleepme drops a return to bed this short (90 s on 2026-11-27, 2 min on
 # 2026-12-16) but counts one of 4 minutes (2026-12-09, 2026-12-17). After a
 # counted return, a report ending before it cannot be this exit's report.
 SLEEP_REPORT_COUNTED_RETURN = 3 * 60
+
+# A bed entry holds the Chilipad app's own login. Only these entries have a bed
+# ID; every other entry is a pad or tracker.
+CONF_BED_ID = "bed_id"
+CONF_APP_LOGIN = "app_login"
+CONF_KEEP_PASSWORD = "keep_password"
+CONF_VACATION_ENTITY = "vacation_entity"
+BED_SCAN_INTERVAL = 5 * 60
+BED_NOTIFY_AFTER_FAILURES = 3

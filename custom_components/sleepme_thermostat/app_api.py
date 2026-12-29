@@ -125,22 +125,6 @@ def _stamp() -> str:
     return f"{day} {month} {now.day} {now:%H:%M:%S} UTC {now.year}"
 
 
-def user_id_from_token(token: str) -> str:
-    """Read the user's own ID from their access token."""
-    try:
-        part = token.split(".")[1]
-        return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))[
-            "sub"
-        ]
-    except (IndexError, KeyError, ValueError) as err:
-        raise AppError("unexpected sign-in token") from err
-
-
-def normalize(value: str) -> str:
-    """Compare serials and MACs regardless of case and separators."""
-    return re.sub(r"[^0-9a-z]", "", str(value).lower())
-
-
 @dataclass(frozen=True)
 class Bed:
     """The parts of a bed that matter here."""
@@ -151,15 +135,15 @@ class Bed:
     active: dict[str, str | None]
     # Side to its pad names, for display.
     pads: dict[str, str]
-    # Side to the normalized IDs, serials and MACs of the devices on it.
-    devices: dict[str, frozenset[str]]
+    # Everyone who may use the bed: user ID to a name, each name used once.
+    people: dict[str, str]
 
     @classmethod
     def parse(cls, raw: dict[str, Any]) -> Bed:
         """Read a bed, refusing anything unexpected so it is never sent back wrong."""
         active: dict[str, str | None] = {}
         pads: dict[str, str] = {}
-        devices: dict[str, frozenset[str]] = {}
+        people: dict[str, str] = {}
         try:
             sides = ("A", "B") if raw["type"] == "double" else ()
             for side in sides:
@@ -172,14 +156,14 @@ class Bed:
                 active[side] = who or None
                 spaces = data.get("spaces") or []
                 pads[side] = ", ".join(space["name"] for space in spaces)
-                devices[side] = frozenset(
-                    normalize(device[key])
-                    for space in spaces
-                    for device in space.get("devices") or []
-                    for key in ("id", "serial_no", "mac_address")
-                    if device.get(key)
-                )
-            return cls(raw["id"], raw.get("name") or "Bed", active, pads, devices)
+            for user in raw.get("entitled_users") or []:
+                name = first = user.get("given_name") or "Person"
+                count = 1
+                while name in people.values():
+                    count += 1
+                    name = f"{first} {count}"
+                people[user["id"]] = name
+            return cls(raw["id"], raw.get("name") or "Bed", active, pads, people)
         except (AttributeError, KeyError, TypeError) as err:
             raise AppError("unexpected bed data") from err
 
@@ -206,6 +190,8 @@ class SleepMeAppClient:
         self._access: str | None = None
         self._expires = 0.0
         self._auth_lock = asyncio.Lock()
+        # "renewed" or "password", for diagnostics.
+        self.last_sign_in: str | None = None
 
     async def _request(self, method: str, url: str, **kwargs: Any) -> tuple[int, bytes]:
         try:
@@ -237,12 +223,10 @@ class SleepMeAppClient:
             raise AppAuthError(kind)
         raise AppError(f"sign-in failed ({kind})")
 
-    async def sign_in(self) -> str:
-        """Sign in with the password and return the user's ID."""
+    async def sign_in(self) -> None:
+        """Sign in with the password."""
         async with self._auth_lock:
             await self._sign_in()
-        assert self._access
-        return user_id_from_token(self._access)
 
     async def _sign_in(self) -> None:
         if not self._email or not self._password:
@@ -283,6 +267,7 @@ class SleepMeAppClient:
             },
         )
         self._keep(second)
+        self.last_sign_in = "password"
         await self._register_device(second["AuthenticationResult"])
 
     async def _register_device(self, result: dict[str, Any]) -> None:
@@ -347,6 +332,7 @@ class SleepMeAppClient:
                         },
                     )
                 )
+                self.last_sign_in = "renewed"
             except AppAuthError:
                 await self._sign_in()
             assert self._access
@@ -390,7 +376,6 @@ class SleepMeAppClient:
                 return bed
         raise AppError("the bed is no longer on this account")
 
-    async def set_active(self, bed: Bed, side: str, who: str | None) -> None:
-        """Set who is active on one side, sending the other side back unchanged."""
-        claims = {**bed.active, side: who}
-        await self._api("PUT", f"/beds/{quote(bed.id, safe='')}/claims", claims)
+    async def set_active(self, bed_id: str, active: dict[str, str | None]) -> None:
+        """Set who is active. SleepMe takes both sides in one request."""
+        await self._api("PUT", f"/beds/{quote(bed_id, safe='')}/claims", active)

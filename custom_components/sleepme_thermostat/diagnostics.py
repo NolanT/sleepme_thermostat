@@ -15,12 +15,12 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_APP_LOGIN
+from .const import CONF_APP_LOGIN, CONF_BED_ID
 
 TO_REDACT: set[str] = {
     "api_token",
-    # The whole app login: email, tokens, user and bed IDs.
     CONF_APP_LOGIN,
+    CONF_BED_ID,
     "mac_address",
     "serial_number",
     "ip_address",
@@ -33,6 +33,16 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return a redacted diagnostic snapshot for a SleepMe config entry."""
     data = getattr(entry, "runtime_data", None)
+    if CONF_BED_ID in entry.data:
+        return {
+            "entry": {
+                "data": async_redact_data(dict(entry.data), TO_REDACT),
+                "options": dict(entry.options),
+            },
+            # "renewed" or "password": how the current sign-in was obtained.
+            "last_sign_in": data.client.last_sign_in if data else None,
+            "last_update_success": data.last_update_success if data else None,
+        }
 
     coordinator_payload: dict[str, Any] = {}
     report_coordinator_payload: dict[str, Any] | None = None

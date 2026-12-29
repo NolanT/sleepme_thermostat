@@ -32,17 +32,36 @@
           "api_token": "Paste a fresh token generated in the SleepMe Developer API section."
         }
       },
-      "reconfigure": {
-        "title": "Chilipad app login",
-        "description": "Used only for the switch that makes this side of the bed active or inactive.",
+      "add": {
+        "title": "Add to SleepMe",
         "menu_options": {
-          "app_login": "Sign in again or change the login",
-          "app_remove": "Remove the login"
+          "pad": "A pad or Sleep Tracker",
+          "bed_login": "A bed, to choose who is active on each side"
         }
       },
-      "app_login": {
+      "bed_login": {
         "title": "Chilipad app login",
-        "description": "Sign in with the Chilipad app login of the person who sleeps on {name}. This adds a switch for the app's active setting on their side of the bed. It uses the app's private API, which SleepMe can change.",
+        "description": "Sign in with the Chilipad app login of anyone on the bed. This adds a choice of who is active on each side, which decides whose app schedules run. It uses the app's private API, which SleepMe can change.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "keep_password": "Keep the password in Home Assistant",
+          "vacation_entity": "Vacation entity"
+        },
+        "data_description": {
+          "keep_password": "Off: only a sign-in token is saved, and Home Assistant asks for the password again if it expires. On: it can sign in again by itself, but the password is stored in Home Assistant's files and backups.",
+          "vacation_entity": "When this turns on, nobody is active on either side, so no app schedules run. When it turns off, the same people are put back."
+        }
+      },
+      "bed_choose": {
+        "title": "Choose the bed",
+        "data": {
+          "bed_id": "Bed"
+        }
+      },
+      "reconfigure": {
+        "title": "Chilipad app login",
+        "description": "Sign in with the Chilipad app login of anyone on the bed. This adds a choice of who is active on each side, which decides whose app schedules run. It uses the app's private API, which SleepMe can change.",
         "data": {
           "email": "Email",
           "password": "Password",
@@ -52,14 +71,7 @@
           "keep_password": "Off: only a sign-in token is saved, and Home Assistant asks for the password again if it expires. On: it can sign in again by itself, but the password is stored in Home Assistant's files and backups."
         }
       },
-      "app_side": {
-        "title": "Choose the side",
-        "description": "Could not tell which side {name} is on. Choose the side this person sleeps on.",
-        "data": {
-          "side": "Side of the bed"
-        }
-      },
-      "app_reauth": {
+      "bed_reauth": {
         "title": "Sign in to the Chilipad app again",
         "description": "The Chilipad app sign-in for {name} has expired.",
         "data": {
@@ -82,11 +94,10 @@
     "abort": {
       "already_configured": "This device is already configured.",
       "reauth_successful": "Re-authentication was successful.",
-      "app_login_saved": "The app login was saved. Choose a vacation entity under the device's options if you want one.",
-      "app_login_removed": "The app login was removed.",
-      "active_side_dock_only": "Only Chilipad climate systems have this setting.",
+      "app_login_saved": "The app login was saved.",
+      "reconfigure_bed_only": "Only a bed has settings to change here.",
       "no_bed_sides": "This login has no two-sided bed.",
-      "wrong_app_account": "That login belongs to someone else."
+      "bed_not_on_account": "That login does not have this bed."
     }
   },
   "entity": {
@@ -152,8 +163,9 @@
     "binary_sensor": {
       "bed_occupancy": { "name": "Bed Occupancy" }
     },
-    "switch": {
-      "active_side": { "name": "Active Side" }
+    "select": {
+      "side_pad": { "name": "{side} pad" },
+      "side": { "name": "Side {side}" }
     }
   },
   "exceptions": {
@@ -163,8 +175,8 @@
     "entry_not_loaded": { "message": "SleepMe config entry is not loaded." },
     "unknown_time_zone": { "message": "Unknown IANA time zone: {time_zone}" },
     "sleep_reports_fetch_failed": { "message": "Could not fetch SleepMe sleep reports: {error}" },
-    "app_sign_in_expired": { "message": "The Chilipad app sign-in has expired. Sign in again from Home Assistant's repairs or the integration page." },
-    "active_side_not_changed": { "message": "Could not switch the side: {error}" }
+    "app_sign_in_expired": { "message": "The Chilipad app sign-in has expired. Sign in again from the integration page." },
+    "side_not_changed": { "message": "Could not change the side: {error}" }
   },
   "options": {
     "step": {
@@ -173,11 +185,16 @@
         "description": "Adjust how often Home Assistant polls the SleepMe API. Sleep Tracker entries can also set the personal nightly goal used by Home Assistant's derived sleep-goal and sleep-debt sensors.",
         "data": {
           "scan_interval": "Poll interval (seconds)",
-          "sleep_target_hours": "Nightly sleep target (hours)",
+          "sleep_target_hours": "Nightly sleep target (hours)"
+        }
+      },
+      "bed": {
+        "title": "Bed options",
+        "data": {
           "vacation_entity": "Vacation entity"
         },
         "data_description": {
-          "vacation_entity": "When this turns on, this side of the bed is made inactive so its app schedules do not run. When it turns off, the side is made active again only if it was active before."
+          "vacation_entity": "When this turns on, nobody is active on either side, so no app schedules run. When it turns off, the same people are put back."
         }
       }
     },

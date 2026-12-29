@@ -25,14 +25,15 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import JsonArrayType
 
-from .active_side import ActiveSideCoordinator, memory_store
+from .bed import PLATFORMS as BED_PLATFORMS
+from .bed import async_forget_pad_login, async_setup_bed, memory_store
 from .const import (
     API_URL,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DAYS_BACK,
     ATTR_END_DATE,
     ATTR_TIME_ZONE,
-    CONF_APP_LOGIN,
+    CONF_BED_ID,
     CONF_SCAN_INTERVAL,
     CONF_SLEEP_TARGET_HOURS,
     DEFAULT_SCAN_INTERVAL,
@@ -87,7 +88,7 @@ GET_SLEEP_REPORTS_SCHEMA = vol.Schema(
     }
 )
 
-PLATFORMS = ["climate", "binary_sensor", "sensor", "switch"]
+PLATFORMS = ["climate", "binary_sensor", "sensor"]
 
 
 @dataclass(slots=True)
@@ -109,8 +110,6 @@ class SleepMeData:
     device_info: dict
     # Trackers only: refreshes reports shortly after the bed empties.
     bed_exit_refresh: BedExitReportRefresh | None = None
-    # Docks with an app login only.
-    active_side: ActiveSideCoordinator | None = None
 
 
 # Typed alias for downstream platforms to use as the ConfigEntry parameter type.
@@ -123,7 +122,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async def async_get_sleep_reports(call: ServiceCall) -> ServiceResponse:
         """Return the requested raw report window without recorder overhead."""
         entry = hass.config_entries.async_get_entry(call.data[ATTR_CONFIG_ENTRY_ID])
-        if entry is None or entry.domain != DOMAIN:
+        if entry is None or entry.domain != DOMAIN or CONF_BED_ID in entry.data:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="entry_not_found"
             )
@@ -173,6 +172,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: SleepMeConfigEntry) -> bool:
     """Set up a SleepMe device from a config entry."""
+    if CONF_BED_ID in entry.data:
+        entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+        return await async_setup_bed(hass, entry)
+
     api_token = entry.data.get("api_token")
     device_id = entry.data.get("device_id")
 
@@ -237,21 +240,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: SleepMeConfigEntry) -> b
         )
         entry.async_on_unload(bed_exit_refresh.start())
 
-    active_side: ActiveSideCoordinator | None = None
-    if entry.data.get(CONF_APP_LOGIN) and not is_sleep_tracker(model):
-        active_side = ActiveSideCoordinator(hass, entry)
-        await active_side.async_load()
-        # Not the first-refresh helper: a problem with the app's private API
-        # must not take the thermostat down with it.
-        await active_side.async_refresh()
-
     entry.runtime_data = SleepMeData(
         client=client,
         coordinator=coordinator,
         report_coordinator=report_coordinator,
         model=model,
         bed_exit_refresh=bed_exit_refresh,
-        active_side=active_side,
         device_info={
             "firmware_version": entry.data.get("firmware_version"),
             "mac_address": entry.data.get("mac_address"),
@@ -265,8 +259,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: SleepMeConfigEntry) -> b
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    if active_side is not None:
-        entry.async_on_unload(active_side.async_watch_vacation())
     _LOGGER.debug(
         "Entry %s set up for device %s (model=%s, fw=%s)",
         entry.entry_id,
@@ -299,6 +291,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     v3 -> v4: drop `api_url` (always equals API_URL) and `name`.
     v4 -> v5: recognize existing ST501NA entries as Sleep Trackers.
+    v5.1 -> v5.2: drop the app login, which bed entries hold now.
     """
     _LOGGER.debug(
         "Migrating SleepMe entry %s from version %s", entry.entry_id, entry.version
@@ -325,15 +318,19 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         _LOGGER.info("Migrated SleepMe entry %s to schema v5", entry.entry_id)
 
+    if entry.minor_version < 2:
+        await async_forget_pad_login(hass, entry)
+
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: SleepMeConfigEntry) -> bool:
     """Unload a config entry."""
     # HA clears entry.runtime_data automatically on successful unload.
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    platforms = BED_PLATFORMS if CONF_BED_ID in entry.data else PLATFORMS
+    return await hass.config_entries.async_unload_platforms(entry, platforms)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Delete what the active-side switch remembered."""
+    """Delete what a bed entry remembered."""
     await memory_store(hass, entry.entry_id).async_remove()

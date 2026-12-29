@@ -32,17 +32,36 @@
           "api_token": "Pega un token nuevo generado en la sección Developer API de SleepMe."
         }
       },
-      "reconfigure": {
-        "title": "Cuenta de la app Chilipad",
-        "description": "Solo se usa para el interruptor que activa o desactiva este lado de la cama.",
+      "add": {
+        "title": "Añadir a SleepMe",
         "menu_options": {
-          "app_login": "Iniciar sesión de nuevo o cambiar la cuenta",
-          "app_remove": "Eliminar la cuenta"
+          "pad": "Una base o un Sleep Tracker",
+          "bed_login": "Una cama, para elegir quién está activo en cada lado"
         }
       },
-      "app_login": {
+      "bed_login": {
         "title": "Cuenta de la app Chilipad",
-        "description": "Inicia sesión con la cuenta de la app Chilipad de la persona que duerme en {name}. Esto añade un interruptor para el ajuste de activo de la app en su lado de la cama. Usa la API privada de la app, que SleepMe puede cambiar.",
+        "description": "Inicia sesión con la cuenta de la app Chilipad de cualquier persona de la cama. Esto añade la opción de elegir quién está activo en cada lado, lo que decide qué horarios de la app se ejecutan. Usa la API privada de la app, que SleepMe puede cambiar.",
+        "data": {
+          "email": "Correo electrónico",
+          "password": "Contraseña",
+          "keep_password": "Guardar la contraseña en Home Assistant",
+          "vacation_entity": "Entidad de vacaciones"
+        },
+        "data_description": {
+          "keep_password": "Desactivado: solo se guarda un token de sesión y Home Assistant vuelve a pedir la contraseña si caduca. Activado: puede iniciar sesión por sí solo, pero la contraseña se guarda en los archivos y copias de seguridad de Home Assistant.",
+          "vacation_entity": "Cuando se activa, nadie queda activo en ningún lado, así que no se ejecutan horarios de la app. Cuando se desactiva, vuelven las mismas personas."
+        }
+      },
+      "bed_choose": {
+        "title": "Elige la cama",
+        "data": {
+          "bed_id": "Cama"
+        }
+      },
+      "reconfigure": {
+        "title": "Cuenta de la app Chilipad",
+        "description": "Inicia sesión con la cuenta de la app Chilipad de cualquier persona de la cama. Esto añade la opción de elegir quién está activo en cada lado, lo que decide qué horarios de la app se ejecutan. Usa la API privada de la app, que SleepMe puede cambiar.",
         "data": {
           "email": "Correo electrónico",
           "password": "Contraseña",
@@ -52,14 +71,7 @@
           "keep_password": "Desactivado: solo se guarda un token de sesión y Home Assistant vuelve a pedir la contraseña si caduca. Activado: puede iniciar sesión por sí solo, pero la contraseña se guarda en los archivos y copias de seguridad de Home Assistant."
         }
       },
-      "app_side": {
-        "title": "Elige el lado",
-        "description": "No se pudo determinar en qué lado está {name}. Elige el lado en el que duerme esta persona.",
-        "data": {
-          "side": "Lado de la cama"
-        }
-      },
-      "app_reauth": {
+      "bed_reauth": {
         "title": "Vuelve a iniciar sesión en la app Chilipad",
         "description": "La sesión de la app Chilipad para {name} ha caducado.",
         "data": {
@@ -82,11 +94,10 @@
     "abort": {
       "already_configured": "Este dispositivo ya está configurado.",
       "reauth_successful": "La re-autenticación fue exitosa.",
-      "app_login_saved": "Se guardó la cuenta de la app. Si quieres, elige una entidad de vacaciones en las opciones del dispositivo.",
-      "app_login_removed": "Se eliminó la cuenta de la app.",
-      "active_side_dock_only": "Solo los sistemas de climatización Chilipad tienen este ajuste.",
+      "app_login_saved": "Se guardó la cuenta de la app.",
+      "reconfigure_bed_only": "Solo una cama tiene ajustes que cambiar aquí.",
       "no_bed_sides": "Esta cuenta no tiene una cama de dos lados.",
-      "wrong_app_account": "Esa cuenta pertenece a otra persona."
+      "bed_not_on_account": "Esa cuenta no tiene esta cama."
     }
   },
   "entity": {
@@ -152,8 +163,9 @@
     "binary_sensor": {
       "bed_occupancy": { "name": "Ocupación de la cama" }
     },
-    "switch": {
-      "active_side": { "name": "Lado activo" }
+    "select": {
+      "side_pad": { "name": "Base {side}" },
+      "side": { "name": "Lado {side}" }
     }
   },
   "exceptions": {
@@ -163,8 +175,8 @@
     "entry_not_loaded": { "message": "La entrada de configuración de SleepMe no está cargada." },
     "unknown_time_zone": { "message": "Zona horaria IANA desconocida: {time_zone}" },
     "sleep_reports_fetch_failed": { "message": "No se pudieron obtener los informes de sueño de SleepMe: {error}" },
-    "app_sign_in_expired": { "message": "La sesión de la app Chilipad ha caducado. Vuelve a iniciar sesión desde las reparaciones de Home Assistant o la página de la integración." },
-    "active_side_not_changed": { "message": "No se pudo cambiar el lado: {error}" }
+    "app_sign_in_expired": { "message": "La sesión de la app Chilipad ha caducado. Vuelve a iniciar sesión desde la página de la integración." },
+    "side_not_changed": { "message": "No se pudo cambiar el lado: {error}" }
   },
   "options": {
     "step": {
@@ -173,11 +185,16 @@
         "description": "Ajusta con qué frecuencia Home Assistant consulta la API de SleepMe. Para Sleep Tracker también puedes configurar el objetivo nocturno usado por los sensores derivados de objetivo y deuda de sueño.",
         "data": {
           "scan_interval": "Intervalo de sondeo (segundos)",
-          "sleep_target_hours": "Objetivo nocturno de sueño (horas)",
+          "sleep_target_hours": "Objetivo nocturno de sueño (horas)"
+        }
+      },
+      "bed": {
+        "title": "Opciones de la cama",
+        "data": {
           "vacation_entity": "Entidad de vacaciones"
         },
         "data_description": {
-          "vacation_entity": "Cuando se activa, este lado de la cama queda inactivo para que no se ejecuten sus horarios de la app. Cuando se desactiva, el lado vuelve a estar activo solo si lo estaba antes."
+          "vacation_entity": "Cuando se activa, nadie queda activo en ningún lado, así que no se ejecutan horarios de la app. Cuando se desactiva, vuelven las mismas personas."
         }
       }
     },
