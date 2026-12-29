@@ -1,4 +1,4 @@
-"""Tests for bed entries: the app login, who is active, and vacation handling."""
+"""Tests for bed entries: the app login and who is active."""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ from homeassistant.util import dt as dt_util
 
 from tests.common import MockConfigEntry, async_fire_time_changed
 
-VAC = "input_boolean.vacation_mode"
 PW = {"me@x.y": "pw-me", "jo@x.y": "pw-jo"}
 IDS = {"me@x.y": "me", "jo@x.y": "jo"}
 
@@ -119,8 +118,6 @@ class Fake:
             return (200, json.dumps(self.beds()).encode())
         assert method == "PUT" and url.endswith("/app/beds/b1/claims"), url
         self.puts.append((sub, body))
-        if self.put_mode == "error":
-            return (500, b"{}")
         if self.put_mode != "ignored":
             self.active = dict(body)
         if self.put_mode == "lost":
@@ -258,7 +255,7 @@ def make_pad(hass, **kw):
     return entry
 
 
-async def setup(hass, vac=True, ok=True, **extra):
+async def setup(hass, ok=True, **extra):
     entry = MockConfigEntry(
         domain=DOMAIN,
         version=5,
@@ -267,17 +264,11 @@ async def setup(hass, vac=True, ok=True, **extra):
         title="Test Bed",
         entry_id="e_bed",
         data={"bed_id": "b1", "app_login": login(**extra)},
-        options={"vacation_entity": VAC} if vac else {},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id) is ok
     await hass.async_block_till_done()
     return entry
-
-
-async def vac(hass, state):
-    hass.states.async_set(VAC, state)
-    await hass.async_block_till_done()
 
 
 async def poll(hass, freezer):
@@ -302,10 +293,6 @@ async def choose(hass, entity_id, option):
         {"entity_id": entity_id, "option": option},
         blocking=True,
     )
-
-
-def notes(hass):
-    return list(hass.data.get("persistent_notification", {}))
 
 
 async def start_add(hass):
@@ -341,9 +328,9 @@ async def test_first_entry_is_a_pad_then_both_are_offered(hass, fake):
 
 async def test_add_bed(hass, fake):
     make_pad(hass)
-    r = await add_bed(hass, email="me@x.y", password="pw-me", vacation_entity=VAC)
+    r = await add_bed(hass, email="me@x.y", password="pw-me")
     entry = r["result"]
-    assert entry.title == "Test Bed" and entry.options == {"vacation_entity": VAC}
+    assert entry.title == "Test Bed"
     assert entry.unique_id == "bed_b1" and entry.minor_version == 2
     assert "pw-me" not in json.dumps(dict(entry.data))
     assert sides(hass) == ("Max", "Jo") and fake.puts == []
@@ -429,16 +416,14 @@ async def test_screens_can_be_shown(hass, fake, hass_client):
         return await resp.json()
 
     fields = lambda r: [f["name"] for f in r["data_schema"]]
-    r = await post("options/flow", {"handler": "e_bed"})
-    assert r["step_id"] == "bed" and fields(r) == ["vacation_entity"]
-    assert r["data_schema"][0]["description"] == {"suggested_value": VAC}
+    assert not hass.config_entries.async_get_entry("e_bed").supports_options
     r = await post("flow", {"handler": DOMAIN, "entry_id": "e_bed"})
     assert r["step_id"] == "reconfigure"
     assert fields(r) == ["email", "password", "keep_password"]
     r = await post("flow", {"handler": DOMAIN})
     assert r["type"] == "menu"
     r = await post(f"flow/{r['flow_id']}", {"next_step_id": "bed_login"})
-    assert fields(r) == ["email", "password", "keep_password", "vacation_entity"]
+    assert fields(r) == ["email", "password", "keep_password"]
     r = await post(
         f"flow/{r['flow_id']}",
         {"email": "jo@x.y", "password": "pw-jo", "keep_password": False},
@@ -460,7 +445,7 @@ async def test_upgrade_removes_the_per_pad_login_and_switch(
             "model": "DP700NA",
             "app_login": login(password="pw-me", side="A"),
         },
-        options={"scan_interval": 45, "vacation_entity": VAC},
+        options={"scan_interval": 45},
     )
     registry = er.async_get(hass)
     for platform, suffix in (("switch", "active_side"), ("climate", "thermostat")):
@@ -484,7 +469,7 @@ async def test_upgrade_removes_the_per_pad_login_and_switch(
 
 
 async def test_choose_people(hass, fake):
-    await setup(hass, vac=False)
+    await setup(hass)
     # One login controls the other person's side too.
     await choose(hass, RIGHT, "Nobody")
     assert fake.active == {"A": "me", "B": None} and sides(hass) == ("Max", "Nobody")
@@ -496,7 +481,7 @@ async def test_choose_people(hass, fake):
 
 
 async def test_moving_sides_is_one_change(hass, fake):
-    await setup(hass, vac=False)
+    await setup(hass)
     await choose(hass, RIGHT, "Max")
     assert fake.puts == [("me", {"A": None, "B": "me"})]
     assert sides(hass) == ("Nobody", "Max")
@@ -505,7 +490,7 @@ async def test_moving_sides_is_one_change(hass, fake):
 
 
 async def test_failed_choice_is_reported(hass, fake):
-    await setup(hass, vac=False)
+    await setup(hass)
     fake.put_mode = "ignored"
     with pytest.raises(HomeAssistantError, match="did not apply"):
         await choose(hass, LEFT, "Nobody")
@@ -518,10 +503,45 @@ async def test_failed_choice_is_reported(hass, fake):
     assert f["step_id"] == "bed_reauth"
 
 
+@pytest.mark.parametrize("asdict", [False, True])
+@pytest.mark.parametrize("active", [("Max", "Jo"), ("Jo", "Max"), ("Max", "Nobody")])
+async def test_empty_both_sides_then_put_back(hass, fake, asdict, active):
+    """What an automation does while everyone is away."""
+    ids = {"Max": "me", "Jo": "jo", "Nobody": None}
+    start = {"A": ids[active[0]], "B": ids[active[1]]}
+    fake.asdict, fake.active = asdict, dict(start)
+    await setup(hass)
+    assert sides(hass) == active
+    both = [LEFT, RIGHT]
+    await choose(hass, both, "Nobody")
+    assert fake.active == {"A": None, "B": None} and sides(hass) == ("Nobody",) * 2
+    for entity_id, who in zip(both, active, strict=True):
+        await choose(hass, entity_id, who)
+    assert fake.active == start and sides(hass) == active
+
+
+async def test_lost_answer_is_an_error_then_catches_up(hass, fake, freezer):
+    await setup(hass)
+    fake.put_mode = "lost"
+    with pytest.raises(HomeAssistantError, match="lost answer"):
+        await choose(hass, LEFT, "Nobody")
+    await poll(hass, freezer)
+    assert sides(hass) == ("Nobody", "Jo") and len(fake.puts) == 1
+
+
+async def test_removing_a_bed_deletes_its_token(hass, fake, hass_storage):
+    fake.rotate = "r2-me"
+    entry = await setup(hass)
+    assert STORE in hass_storage
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert STORE not in hass_storage
+
+
 async def test_stranger_and_same_names(hass, fake):
     fake.names = {"me": "Sam", "jo": "Sam", "x": None}
     fake.active["B"] = "gone"
-    await setup(hass, vac=False)
+    await setup(hass)
     options = hass.states.get(LEFT).attributes["options"]
     assert options == ["Nobody", "Sam", "Sam 2", "Person"]
     assert sides(hass) == ("Sam", "unknown")
@@ -579,7 +599,7 @@ async def test_diagnostics_hide_the_login(hass, fake):
 
 
 async def test_renewed_token_survives_restart_without_reload(hass, fake, freezer):
-    entry = await setup(hass, vac=False)
+    entry = await setup(hass)
     before = entry.runtime_data
     fake.valid.clear()
     fake.rotate = "r2-me"
@@ -602,7 +622,7 @@ async def test_login_renews_without_saved_password(hass, fake):
 
 async def test_new_sign_in_replaces_its_old_device(hass, fake):
     fake.refresh_ok = False
-    entry = await setup(hass, vac=False, password="pw-me")
+    entry = await setup(hass, password="pw-me")
     assert sides(hass) == ("Max", "Jo") and fake.logins == 1
     assert fake.devices == {"dk-me-1": "me", "dk-jo": "jo"}
     assert entry.runtime_data.client.last_sign_in == "password"
@@ -612,13 +632,13 @@ async def test_new_sign_in_replaces_its_old_device(hass, fake):
 
 async def test_unregistered_device_does_not_break_sign_in(hass, fake):
     fake.confirm_ok = False
-    entry = await setup(hass, vac=False, password="pw-me", device_key=None)
+    entry = await setup(hass, password="pw-me", device_key=None)
     assert sides(hass) == ("Max", "Jo")
     assert entry.runtime_data.client.device_key is None
 
 
 async def test_expired_sign_in_asks_for_app_password(hass, fake, freezer, caplog):
-    entry = await setup(hass, vac=False)
+    entry = await setup(hass)
     fake.valid.clear()
     await poll(hass, freezer)
     assert sides(hass) == ("Max", "Jo")
@@ -652,148 +672,9 @@ async def test_expired_at_startup_can_be_signed_in_again(hass, fake):
 
 
 async def test_other_sign_in_error_is_not_reauth(hass, fake, freezer):
-    await setup(hass, vac=False)
+    await setup(hass)
     fake.valid.clear()
     fake.refresh_ok, fake.refresh_kind = (False, "TooManyRequestsException")
     await poll(hass, freezer)
     assert sides(hass) == ("unavailable", "unavailable")
     assert not hass.config_entries.flow.async_progress()
-
-
-# Vacation
-
-
-@pytest.mark.parametrize("asdict", [False, True])
-@pytest.mark.parametrize(
-    "active",
-    [
-        {"A": "me", "B": "jo"},
-        {"A": "jo", "B": "me"},
-        {"A": "me", "B": None},
-        {"A": None, "B": "me"},
-    ],
-)
-async def test_vacation_puts_the_same_people_back(hass, fake, asdict, active):
-    fake.asdict, fake.active = asdict, dict(active)
-    hass.states.async_set(VAC, "off")
-    await setup(hass)
-    await vac(hass, "on")
-    assert fake.active == {"A": None, "B": None} and len(fake.puts) == 1
-    assert sides(hass) == ("Nobody", "Nobody")
-    await vac(hass, "off")
-    assert fake.active == active and len(fake.puts) == 2
-
-
-async def test_installed_during_vacation_already_off(hass, fake):
-    fake.active = {"A": None, "B": None}
-    hass.states.async_set(VAC, "on")
-    await setup(hass)
-    await vac(hass, "off")
-    assert fake.puts == []
-
-
-async def test_choice_made_during_vacation_wins(hass, fake):
-    hass.states.async_set(VAC, "off")
-    await setup(hass)
-    await vac(hass, "on")
-    await choose(hass, LEFT, "Jo")
-    await vac(hass, "off")
-    # Jo stays where they were put, and isn't also put back on the other side.
-    assert fake.active == {"A": "jo", "B": None}
-
-
-async def test_unavailable_ignored_and_repeat(hass, fake):
-    hass.states.async_set(VAC, "on")
-    await setup(hass)
-    assert fake.active["A"] is None and len(fake.puts) == 1
-    for s in ("unavailable", "unknown", "on"):
-        await vac(hass, s)
-    assert len(fake.puts) == 1
-    await vac(hass, "off")
-    assert fake.active == {"A": "me", "B": "jo"}
-
-
-async def test_restart_remembers(hass, fake):
-    hass.states.async_set(VAC, "off")
-    entry = await setup(hass)
-    await vac(hass, "on")
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    hass.states.async_set(VAC, "off")
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert fake.active == {"A": "me", "B": "jo"}
-
-
-async def test_lost_answer_still_restores(hass, fake, freezer):
-    hass.states.async_set(VAC, "off")
-    await setup(hass)
-    fake.put_mode = "lost"
-    await vac(hass, "on")
-    assert fake.active["A"] is None and sides(hass)[0] == "unavailable"
-    await poll(hass, freezer)
-    assert sides(hass) == ("Nobody", "Nobody") and len(fake.puts) == 1
-    await vac(hass, "off")
-    assert fake.active == {"A": "me", "B": "jo"}
-
-
-async def test_failure_retries_notifies_clears(hass, fake, freezer):
-    hass.states.async_set(VAC, "off")
-    await setup(hass)
-    fake.put_mode = "error"
-    await vac(hass, "on")
-    assert len(fake.puts) == 1 and not notes(hass)
-    await poll(hass, freezer)
-    await poll(hass, freezer)
-    assert len(fake.puts) == 3 and notes(hass) == [f"{DOMAIN}_e_bed_bed"]
-    fake.put_mode = "ok"
-    await poll(hass, freezer)
-    assert fake.active["A"] is None and not notes(hass)
-    n = len(fake.puts)
-    await poll(hass, freezer)
-    assert len(fake.puts) == n
-
-
-async def test_ignored_put_is_not_success(hass, fake):
-    hass.states.async_set(VAC, "off")
-    await setup(hass)
-    fake.put_mode = "ignored"
-    await vac(hass, "on")
-    assert sides(hass) == ("unavailable", "unavailable")
-
-
-async def test_vacation_cancelled_before_it_applied(hass, fake, freezer):
-    hass.states.async_set(VAC, "off")
-    await setup(hass)
-    fake.down = True
-    await vac(hass, "on")
-    await vac(hass, "off")
-    fake.down = False
-    await poll(hass, freezer)
-    assert fake.active == {"A": "me", "B": "jo"} and fake.puts == []
-
-
-async def test_quick_return_and_leave_keeps_resume(hass, fake):
-    hass.states.async_set(VAC, "off")
-    await setup(hass)
-    await vac(hass, "on")
-    fake.down = True
-    await vac(hass, "off")
-    await vac(hass, "on")
-    fake.down = False
-    await vac(hass, "off")
-    assert fake.active == {"A": "me", "B": "jo"}
-
-
-async def test_vacation_chosen_in_options_and_entry_removed(hass, fake, hass_storage):
-    hass.states.async_set(VAC, "off")
-    entry = await setup(hass, vac=False)
-    r = await hass.config_entries.options.async_init(entry.entry_id)
-    await hass.config_entries.options.async_configure(
-        r["flow_id"], {"vacation_entity": VAC}
-    )
-    await hass.async_block_till_done()
-    await vac(hass, "on")
-    assert fake.active["A"] is None and STORE in hass_storage
-    await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
-    assert STORE not in hass_storage

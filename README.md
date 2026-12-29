@@ -145,15 +145,16 @@ Such automations are deterministic HA rules, not a clone of Sleepme's proprietar
 
 All HA-supported frontend languages can load and use the integration. Entity and option text uses HA's translation system; Spanish and complete native Hungarian translations are included, while every remaining locale receives HA's built-in English fallback instead of broken or missing labels.
 
-## Beds: who is active, and vacation mode
+## Beds: who is active on each side
 
 In the Chilipad app, one person can be **active** on each side of a bed. Only their app schedules run there. The developer API token cannot reach that setting, so this optional feature signs in with an app login.
 
 1. Set up your pads first, then choose **Add entry** under **Settings > Devices & services > SleepMe** and pick the bed.
 2. Sign in as anyone on that bed. One login covers both sides.
-3. Optional: choose a **Vacation entity**, such as an `input_boolean`.
 
-This adds a bed with one choice per side, named after its pad: **Nobody**, or anyone who uses the bed. Choosing someone who is active on the other side moves them over. With a vacation entity, both sides are set to nobody when it turns on, and the same people are put back when it turns off. That memory survives restarts, changes are read back to confirm them, and a failed change is retried every 5 minutes. After 3 failures you get a notification.
+This adds a bed with one choice per side, named after its pad: **Nobody**, or anyone who uses the bed. Choosing someone who is active on the other side moves them over. Each change is read back to confirm it, and the action fails with an error if it didn't take.
+
+The choices are ordinary `select` entities, so automations can change them with `select.select_option`, for example to set both sides to **Nobody** while you are away.
 
 - The app API is private and undocumented, so SleepMe can change it. If it stops working, the pads are not affected.
 - Only a sign-in token is saved unless you choose to keep the password.

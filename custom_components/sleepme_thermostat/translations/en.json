@@ -45,12 +45,10 @@
         "data": {
           "email": "Email",
           "password": "Password",
-          "keep_password": "Keep the password in Home Assistant",
-          "vacation_entity": "Vacation entity"
+          "keep_password": "Keep the password in Home Assistant"
         },
         "data_description": {
-          "keep_password": "Off: only a sign-in token is saved, and Home Assistant asks for the password again if it expires. On: it can sign in again by itself, but the password is stored in Home Assistant's files and backups.",
-          "vacation_entity": "When this turns on, nobody is active on either side, so no app schedules run. When it turns off, the same people are put back."
+          "keep_password": "Off: only a sign-in token is saved, and Home Assistant asks for the password again if it expires. On: it can sign in again by itself, but the password is stored in Home Assistant's files and backups."
         }
       },
       "bed_choose": {
@@ -186,15 +184,6 @@
         "data": {
           "scan_interval": "Poll interval (seconds)",
           "sleep_target_hours": "Nightly sleep target (hours)"
-        }
-      },
-      "bed": {
-        "title": "Bed options",
-        "data": {
-          "vacation_entity": "Vacation entity"
-        },
-        "data_description": {
-          "vacation_entity": "When this turns on, nobody is active on either side, so no app schedules run. When it turns off, the same people are put back."
         }
       }
     },

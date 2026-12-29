@@ -26,7 +26,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.json import JsonArrayType
 
 from .bed import PLATFORMS as BED_PLATFORMS
-from .bed import async_forget_pad_login, async_setup_bed, memory_store
+from .bed import async_forget_pad_login, async_setup_bed, token_store
 from .const import (
     API_URL,
     ATTR_CONFIG_ENTRY_ID,
@@ -332,5 +332,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: SleepMeConfigEntry) -> 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Delete what a bed entry remembered."""
-    await memory_store(hass, entry.entry_id).async_remove()
+    """Delete a bed entry's saved token."""
+    await token_store(hass, entry.entry_id).async_remove()

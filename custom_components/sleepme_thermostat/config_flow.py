@@ -20,7 +20,6 @@ from .const import (
     CONF_KEEP_PASSWORD,
     CONF_SCAN_INTERVAL,
     CONF_SLEEP_TARGET_HOURS,
-    CONF_VACATION_ENTITY,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SLEEP_TARGET_HOURS,
     DOMAIN,
@@ -40,10 +39,6 @@ from .validation import vol
 
 _LOGGER = logging.getLogger(__name__)
 
-VACATION_SELECTOR = selector.EntitySelector(
-    selector.EntitySelectorConfig(domain=["input_boolean", "binary_sensor", "switch"])
-)
-
 
 class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for SleepMe devices."""
@@ -59,13 +54,18 @@ class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._add_pad = False
         self._app_login: dict[str, Any] = {}
         self._beds: dict[str, Bed] = {}
-        self._bed_options: dict[str, Any] = {}
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         """Return the options flow handler for this integration."""
         return SleepMeOptionsFlowHandler()
+
+    @classmethod
+    @callback
+    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
+        """Beds have no options."""
+        return CONF_BED_ID not in config_entry.data
 
     @staticmethod
     def _schema(api_token: str = "") -> vol.Schema:
@@ -296,8 +296,6 @@ class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if await self._app_sign_in(email, user_input, errors):
                 if not self._beds:
                     return self.async_abort(reason="no_bed_sides")
-                if vacation := user_input.get(CONF_VACATION_ENTITY):
-                    self._bed_options = {CONF_VACATION_ENTITY: vacation}
                 return await self.async_step_bed_choose()
         return self.async_show_form(
             step_id="bed_login",
@@ -305,7 +303,6 @@ class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 {
                     vol.Required(CONF_EMAIL, default=email): str,
                     **self._password_fields(keep=False),
-                    vol.Optional(CONF_VACATION_ENTITY): VACATION_SELECTOR,
                 }
             ),
             errors=errors,
@@ -327,7 +324,6 @@ class SleepMeThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(
             title=self._beds[bed_id].name,
             data={CONF_BED_ID: bed_id, CONF_APP_LOGIN: self._app_login},
-            options=self._bed_options,
         )
 
     async def async_step_reconfigure(
@@ -385,8 +381,6 @@ class SleepMeOptionsFlowHandler(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show + handle the options form."""
-        if CONF_BED_ID in self.config_entry.data:
-            return await self.async_step_bed()
         errors: dict[str, str] = {}
         tracker = is_sleep_tracker(self.config_entry.data.get("model"))
 
@@ -441,18 +435,4 @@ class SleepMeOptionsFlowHandler(OptionsFlow):
             step_id="init",
             data_schema=schema,
             errors=errors,
-        )
-
-    async def async_step_bed(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Choose what puts a bed on vacation."""
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-        vacation = self.config_entry.options.get(CONF_VACATION_ENTITY)
-        field = vol.Optional(
-            CONF_VACATION_ENTITY, description={"suggested_value": vacation}
-        )
-        return self.async_show_form(
-            step_id="bed", data_schema=vol.Schema({field: VACATION_SELECTOR})
         )

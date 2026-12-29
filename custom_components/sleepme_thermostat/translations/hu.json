@@ -45,12 +45,10 @@
         "data": {
           "email": "E-mail",
           "password": "Jelszó",
-          "keep_password": "Jelszó megőrzése a Home Assistantban",
-          "vacation_entity": "Nyaralás entitás"
+          "keep_password": "Jelszó megőrzése a Home Assistantban"
         },
         "data_description": {
-          "keep_password": "Kikapcsolva: csak egy bejelentkezési token tárolódik, és a Home Assistant újra kéri a jelszót, ha az lejár. Bekapcsolva: magától újra be tud jelentkezni, de a jelszó a Home Assistant fájljaiban és biztonsági mentéseiben tárolódik.",
-          "vacation_entity": "Bekapcsolásakor senki sem lesz aktív egyik oldalon sem, így az alkalmazás ütemezései nem futnak. Kikapcsolásakor ugyanazok a személyek kerülnek vissza."
+          "keep_password": "Kikapcsolva: csak egy bejelentkezési token tárolódik, és a Home Assistant újra kéri a jelszót, ha az lejár. Bekapcsolva: magától újra be tud jelentkezni, de a jelszó a Home Assistant fájljaiban és biztonsági mentéseiben tárolódik."
         }
       },
       "bed_choose": {
@@ -186,15 +184,6 @@
         "data": {
           "scan_interval": "Lekérdezési időköz (másodperc)",
           "sleep_target_hours": "Éjszakai alváscél (óra)"
-        }
-      },
-      "bed": {
-        "title": "Ágy beállításai",
-        "data": {
-          "vacation_entity": "Nyaralás entitás"
-        },
-        "data_description": {
-          "vacation_entity": "Bekapcsolásakor senki sem lesz aktív egyik oldalon sem, így az alkalmazás ütemezései nem futnak. Kikapcsolásakor ugyanazok a személyek kerülnek vissza."
         }
       }
     },

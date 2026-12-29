@@ -45,12 +45,10 @@
         "data": {
           "email": "Correo electrónico",
           "password": "Contraseña",
-          "keep_password": "Guardar la contraseña en Home Assistant",
-          "vacation_entity": "Entidad de vacaciones"
+          "keep_password": "Guardar la contraseña en Home Assistant"
         },
         "data_description": {
-          "keep_password": "Desactivado: solo se guarda un token de sesión y Home Assistant vuelve a pedir la contraseña si caduca. Activado: puede iniciar sesión por sí solo, pero la contraseña se guarda en los archivos y copias de seguridad de Home Assistant.",
-          "vacation_entity": "Cuando se activa, nadie queda activo en ningún lado, así que no se ejecutan horarios de la app. Cuando se desactiva, vuelven las mismas personas."
+          "keep_password": "Desactivado: solo se guarda un token de sesión y Home Assistant vuelve a pedir la contraseña si caduca. Activado: puede iniciar sesión por sí solo, pero la contraseña se guarda en los archivos y copias de seguridad de Home Assistant."
         }
       },
       "bed_choose": {
@@ -186,15 +184,6 @@
         "data": {
           "scan_interval": "Intervalo de sondeo (segundos)",
           "sleep_target_hours": "Objetivo nocturno de sueño (horas)"
-        }
-      },
-      "bed": {
-        "title": "Opciones de la cama",
-        "data": {
-          "vacation_entity": "Entidad de vacaciones"
-        },
-        "data_description": {
-          "vacation_entity": "Cuando se activa, nadie queda activo en ningún lado, así que no se ejecutan horarios de la app. Cuando se desactiva, vuelven las mismas personas."
         }
       }
     },
